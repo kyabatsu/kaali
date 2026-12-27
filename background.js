@@ -1689,7 +1689,46 @@ async function handoffFor(url) {
  *  that a person opened, signed in, with the post in front of them — so the
  *  two failure modes that killed the automatic version cannot happen.
  */
-async function handoffFromTab(tabId, id) {
+/** What the panel is holding, in the shape the archive's hand-over takes.
+ *
+ *  THE SAME THREE QUESTIONS THE SAVE ASKS — `site`, `handles`, `keys` — plus
+ *  the panel's own words as `taglets`, because over there they go through the
+ *  same two functions. Nothing here REPLACES: the route adds what it is given
+ *  and ignores a word the row already has, which is what makes pressing the
+ *  button twice harmless.
+ *
+ *  THE HANDLE IS IN THE ADDRESS ON X and nowhere else — nobody types it — so
+ *  the fallback that the save road uses is here too, and it defers the same
+ *  way: if the panel named an artist, or typed one of its own, the address is
+ *  not asked. Taking the artist pill off and having the URL put it back is
+ *  the bug that rule exists for.
+ */
+function handoffMeta(words, pageUrl) {
+  if (!words) return null;
+  const site = flatfoxSiteFor(pageUrl || '');
+  const split = flatfoxSplitTags(words.tags || []);
+  const named = split.handles
+    .map((h) => String(h ?? '').trim().replace(/^@+/, '')).filter(Boolean);
+  const tagletArtist = flatfoxSplitTags(words.taglets || []).handles.length > 0;
+  const fromUrl = (named.length || tagletArtist) ? null : flatfoxHandleIn(pageUrl || '');
+  const handles = [...new Map([...named, ...(fromUrl ? [fromUrl] : [])]
+    .map((h) => [h.toLowerCase(), h])).values()];
+  const taglets = (words.taglets || []).map(flatfoxTaglet);
+  const meta = {
+    //  The site's words are unanswerable without the site to answer them
+    //  against, so they travel together or not at all.
+    ...(site ? { site } : {}),
+    ...(site && handles.length ? { handles } : {}),
+    ...(site && split.keys.length ? { keys: split.keys } : {}),
+    ...(taglets.length ? { taglets } : {}),
+    ...(words.title ? { title: String(words.title).slice(0, 300) } : {}),
+  };
+  //  Nothing to say is said by not sending the header at all: the route
+  //  reads it only when it is there, and an empty object is still a parse.
+  return Object.keys(meta).length ? meta : null;
+}
+
+async function handoffFromTab(tabId, id, words = null) {
   let said;
   try {
     said = await browser.tabs.sendMessage(tabId, { action: 'describe-page' });
@@ -1706,11 +1745,13 @@ async function handoffFromTab(tabId, id) {
     return { ok: false, reason: `could not fetch the media — ${err.message}` };
   }
   if (!got?.blob) return { ok: false, reason: 'the media came back empty' };
+  const meta = handoffMeta(words, said.pageUrl || '');
   const put = await flatfoxFetch(
     `/api/snippets/${encodeURIComponent(id)}/media`,
     { method: 'POST',
       headers: { 'content-type': got.blob.type || 'application/octet-stream',
-                 'x-upload-name': encodeURIComponent(got.suggestedFilename || '') },
+                 'x-upload-name': encodeURIComponent(got.suggestedFilename || ''),
+                 ...(meta ? { 'x-upload-meta': encodeURIComponent(JSON.stringify(meta)) } : {}) },
       body: got.blob });
   if (!put.ok) return { ok: false, reason: put.reason };
   handoffRun.lastSent = id;
@@ -2546,7 +2587,7 @@ browser.runtime.onMessage.addListener((message, sender, sendResponse) => {
       sendResponse({ ok: false, reason: 'no tab or no row' });
       return false;
     }
-    handoffFromTab(tabId, message.id)
+    handoffFromTab(tabId, message.id, message.words || null)
       .then((r) => sendResponse(r))
       .catch((err) => sendResponse({ ok: false, reason: err.message }));
     return true;

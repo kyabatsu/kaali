@@ -1260,10 +1260,23 @@ window.TagSaver.UI.Overlay = (function() {
           sendToPost.disabled = true;
           const was = sendToPost.textContent;
           sendToPost.textContent = 'sending…';
+          /*  THE WORDS GO WITH THE BYTES. Read at the press and not when
+              the panel opened: the point of the panel is that somebody edits
+              it, and a list gathered at open time would send the extractor's
+              first guess over the top of their edit. Same split as Save —
+              the page's words resolve against the site's aliases over there,
+              the panel's own words are matched by slug. The archive ADDS
+              these to the row, so a word it already has costs nothing. */
+          const split = TagPills.splitDisplayTags(tagDisplay);
+          const words = {
+            tags: split.source,
+            taglets: split.own,
+            title: titleInput ? titleInput.value.trim().slice(0, 300) : '',
+          };
           let r = null;
           try {
             r = await browser.runtime.sendMessage({
-              action: 'handoff-send', id: waiting.id });
+              action: 'handoff-send', id: waiting.id, words });
           } catch (err) { r = { ok: false, reason: err.message }; }
           if (r?.ok) {
             sendToPost.textContent = 'sent';
