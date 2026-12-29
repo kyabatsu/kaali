@@ -1159,6 +1159,27 @@ browser.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return true;
   }
 
+  /*  WHAT THIS TAB HAS ALREADY WORKED OUT, which is not the same question as
+      `describe-page` and was the whole of the Send-to-post bug. Opening the
+      overlay resolves the media once, with the hint of whatever was clicked,
+      and stores the answer; Send-to-post then threw that away and asked
+      `describe-page` to resolve it AGAIN with no hint. A still is found by the
+      hintless fallback just as well, so images were fine — a video is not, and
+      the second attempt answered "No image found on this tweet."
+      SO THE TWO ROADS SHARE ONE FETCH NOW and differ only in where the bytes
+      go. Null when no overlay has opened in this tab, which is what the
+      background sweep gets, and it falls back to `describe-page` for that. */
+  if (message.action === "current-media") {
+    return Promise.resolve(currentImageUrl ? {
+      supported: true,
+      imageUrl: currentImageUrl,
+      posterUrl: currentPosterUrl || null,
+      mediaType: currentMediaType || 'image',
+      pageUrl: currentSourceUrl || currentPageUrl || location.href,
+      tags: currentTags || [],
+    } : { supported: false, error: 'nothing resolved in this tab yet' });
+  }
+
   /*  HANDED BACK BY THE OUTBOX. The tab was opened for this, so the overlay
       opens with the words that were put by rather than with what the
       extractor finds — which is the same list plus whatever was typed. */

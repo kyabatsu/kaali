@@ -1730,10 +1730,24 @@ function handoffMeta(words, pageUrl) {
 
 async function handoffFromTab(tabId, id, words = null) {
   let said;
+  /*  THE SAME MEDIA THE SAVE WOULD SEND. This asked `describe-page`, which
+      resolves the page from scratch with no hint — a second resolution of
+      something the overlay had already resolved when it opened. For a still
+      the hintless pass finds the same file and nobody noticed; for a video it
+      finds nothing and answered "No image found on this tweet." while the
+      overlay sat there showing the resolved playlist.
+      So: take what the tab already has, and only fall back to resolving when
+      there is nothing — which is the background sweep's case, where no
+      overlay has opened and there is no hint to be had either way. */
   try {
-    said = await browser.tabs.sendMessage(tabId, { action: 'describe-page' });
-  } catch (err) {
-    return { ok: false, reason: `this page did not answer: ${err.message}` };
+    said = await browser.tabs.sendMessage(tabId, { action: 'current-media' });
+  } catch { said = null; }
+  if (!said?.imageUrl) {
+    try {
+      said = await browser.tabs.sendMessage(tabId, { action: 'describe-page' });
+    } catch (err) {
+      return { ok: false, reason: `this page did not answer: ${err.message}` };
+    }
   }
   if (!said?.imageUrl) {
     return { ok: false, reason: said?.error || 'no media found on this page' };
